@@ -4,16 +4,27 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 
 static int stat_fd = -1;
 
+// parses a valid number as a string to a 64-bit integer
+uint64_t string_to_int(const char *first_dig, const char *last_dig) {
+	uint64_t ret = 0;
+	for (const char *p = first_dig; p <= last_dig; p++)
+		ret += ret * 10 + (*p - '0');
+	return ret;
+}
+
 
 float mem_usage(void) {
 #define INP_SIZE 200
-	static char inp[INP_SIZE] = {0};
+#define MEM_TOTAL_STR "MemTotal"
+#define MEM_AVAIL_STR "MemAvailable"
+	char inp[INP_SIZE] = {0};
+
 	if (stat_fd < 0) {
 		stat_fd = open("/proc/meminfo", O_RDONLY);
 		if (stat_fd < 0) { perror("open"); return -ERR_MEM_USAGE_OPEN; }
@@ -32,65 +43,46 @@ float mem_usage(void) {
 		read_bytes += tmp;
 	}
 
-	char *tot_start = inp;
-	const char *tot_end = seek_char(tot_start, read_bytes, '\n');
-	if (tot_end == NULL) {
-		close(stat_fd);
-		stat_fd = -1;
-		return -ERR_MEM_USAGE_NEWL;
-	}
-	
-	// MemFree is not necessary, but put here for explicitness
-	// Compiler will probably optimise this out
-	const char *free_start = tot_end + 1;
-	const char *free_end = seek_char(free_start, read_bytes - (free_start - inp), '\n');
-	if (free_end == NULL) {
-		close(stat_fd);
-		stat_fd = -1;
-		return -ERR_MEM_USAGE_NEWL;
-	}
+	char *curr = inp,
+		 *mem_tot = NULL, *mem_tot_end = NULL,
+		 *mem_avl = NULL, *mem_avl_end = NULL;
 
-	const char *avail_start = free_end + 1;
-	const char *avail_end = seek_char(avail_start, read_bytes - (avail_start - inp), '\n');
-	if (avail_end == NULL) {
-		close(stat_fd);
-		stat_fd = -1;
-		return -ERR_MEM_USAGE_NEWL;
-	}
+	while (curr - inp < INP_SIZE) {
+		const int capacity = INP_SIZE - (curr - inp);
+		const char *line_end = seek_char(curr, capacity, '\n');
+		if (capacity < 0 || line_end == NULL) break;
 
-	const char *starts[2] = { tot_start, avail_start };
-	uint64_t nums[2] = { 0, 0 };
-
-	for (int i = 0; i < 2; i++) {
-		const char *first_dig = seek_digit(starts[i], read_bytes - (starts[i] - inp));
-		if (first_dig == NULL) {
-			close(stat_fd);
-			stat_fd = -1;
-			return -ERR_MEM_USAGE_DIG;
+		if (strncmp(curr, MEM_TOTAL_STR, sizeof(MEM_TOTAL_STR) - 1) == 0) {
+			mem_tot = (char*)seek_digit(curr, capacity);
+			// Subtract 2 to get the last digit
+			mem_tot_end = (char*)seek_char(mem_tot, INP_SIZE - (curr - inp), 'k') - 2;
 		}
-		const char *last_dig = seek_char(starts[i], read_bytes - (starts[i] - inp), 'k');
-		if (last_dig == NULL) {
-			close(stat_fd);
-			stat_fd = -1;
-			return -ERR_MEM_USAGE_DIG;
-		}
-		last_dig -= 2;
 
-		int j = 1;
-		while (first_dig <= last_dig) {
-			nums[i] += (*last_dig - '0') * j;
-			last_dig--;
-			j *= 10;
+		else if (strncmp(curr, MEM_AVAIL_STR, sizeof(MEM_AVAIL_STR) - 1) == 0) {
+			mem_avl = (char*)seek_digit(curr, capacity);
+			// Subtract 2 to get the last digit
+			mem_avl_end = (char*)seek_char(mem_avl, INP_SIZE - (mem_avl - inp), 'k') - 2;
 		}
+
+		if (mem_tot && mem_avl) break;
+		curr = (char*)line_end + 1;
 	}
+
+	if (!mem_tot || !mem_avl) return -ERR_MEM_USAGE_DIG;
+
+	uint64_t mem_tot_kb = string_to_int(mem_tot, mem_tot_end);
+	uint64_t mem_avl_kb = string_to_int(mem_avl, mem_avl_end);
+	uint64_t mem_usd_kb = mem_tot_kb - mem_avl_kb;
 
 #ifdef ENABLE_CACHE
-	lseek(stat_fd, 0, SEEK_SET);
+	if (lseek(stat_fd, 0, SEEK_SET) < 0) {
+		close(stat_fd);
+		stat_fd = -1;
+	}
 #else
 	close(stat_fd);
 	stat_fd = -1;
 #endif
-	uint64_t used = nums[0] - nums[1];
-    return (float)used / (float)nums[0];
+    return (float)mem_usd_kb / (float)mem_tot_kb;
 #undef INP_SIZE
 }
