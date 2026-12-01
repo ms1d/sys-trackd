@@ -3,39 +3,47 @@
 #include <unistd.h>
 
 
-// Parses `start` upto the first `target` or the end of the buffer, whichever comes first
+// Parses `start` upto the first `target` or the end
+// of the buffer, whichever comes first. Excludes `start`
 static inline const char *seek_char(const char* start, const unsigned int len, const char target) {
-	if (start == NULL || len == 0) return NULL;
-	const char *out = (char*)start;
-	while ((out - start < len) && *(out++) != target);
-	return (*(--out) != target) ? NULL : out;
+	if (start == NULL || len <= 1) return NULL;
+	const char *out = start + 1;
+	while (out - start < len && *out != target) out++;
+	return (out - start < len) ? out : NULL;
 }
 
+// Parses `start` upto the first non-`target` or the
+// end of the buffer, whichever comes first. Excludes `start`
 static inline const char *seek_not_char(const char* start, const unsigned int len, const char target) {
-	if (start == NULL || len == 0) return NULL;
-	const char *out = (char*)start;
-	while ((out - start < len) && *(out++) == target);
-	return (*(--out) == target) ? NULL : out;
+	if (start == NULL || len <= 1) return NULL;
+	const char *out = start + 1;
+	while (out - start < len && *out == target) out++;
+	return (out - start < len) ? out : NULL;
 }
 
+// Parses `start` upto the first non-whitespace character
+// or the end of the buffer, whichever comes first. Excludes `start`
 static inline const char *seek_not_whitespace(const char* start, const unsigned int len) {
-	if (start == NULL || len == 0) return NULL;
-	const char *out = (char*)start;
-	while ((out - start < len) && isspace((unsigned char)*(out++)));
-	return (isspace((unsigned char)*(--out))) ? NULL : out;
+	if (start == NULL || len <= 1) return NULL;
+	const char *out = start + 1;
+	while (out - start < len && isspace((unsigned char)*out)) out++;
+	return out - start < len ? out : NULL;
 }
 
+// Parses `start` upto the first whitespace character
+// or the end of the buffer, whichever comes first. Excludes `start`
 static inline const char *seek_whitespace(const char* start, const unsigned int len) {
-	if (start == NULL || len == 0) return NULL;
-	const char *out = (char*)start;
-	while ((out - start < len) && !isspace((unsigned char)*(out++)));
-	return (!isspace((unsigned char)*(--out))) ? NULL : out;
+	if (start == NULL || len <= 1) return NULL;
+	const char *out = start + 1;
+	while (out - start < len && !isspace((unsigned char)*out)) out++;
+	return out - start < len ? out : NULL;
 }
 
-// Parses `start` upto the first digit or the end of the buffer, whichever comes first
+// Parses `start` upto the first digit or the end of the buffer,
+// whichever comes first. Excludes `start`
 static inline const char *seek_digit(const char* start, const unsigned int len) {
-	if (start == NULL || len == 0) return NULL;
-	const char *out = (char*)start;
-	while ((out - start < len) && (*out < '0' || *out > '9')) out++;
-	return (out - start >= len) ? NULL : out;
+	if (start == NULL || len <= 1) return NULL;
+	const char *out = start + 1;
+	while (out - start < len && (*out < '0' || *out > '9')) out++;
+	return (out - start < len) ? out : NULL;
 }
